@@ -1,0 +1,6 @@
+{
+  "name": "우리 반 디지털 로그인",
+  "description": "초·중등 학생이 이름과 생년월일 6자리로 학습 사이트 계정을 조회하고 등록하는 학급용 계정 관리 웹앱",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

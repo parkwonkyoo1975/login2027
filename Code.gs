@@ -282,7 +282,8 @@ function normalizeBirthDateCell_(raw) {
 }
 
 /**
- * http:// 또는 https:// 스킴만 허용 (javascript:, data: 등 위험한 스킴 차단)
+ * http:// 또는 https:// 스킴만 허용하며 도메인(한글 도메인 포함) 및 IPv4 주소를 검증합니다.
+ * javascript:, data: 등 위험한 스킴과 사용자 정보(@) 포함 피싱 URL을 차단합니다.
  */
 function isSafeHttpUrl_(url) {
   if (typeof url !== 'string') {
@@ -292,17 +293,101 @@ function isSafeHttpUrl_(url) {
   if (!trimmed || /\s/.test(trimmed)) {
     return false;
   }
-  return /^https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d{1,5})?(?:\/[^\s]*)?$/.test(trimmed);
+
+  var match = /^https?:\/\/([^/?#]+)(?:[/?#][^\s]*)?$/i.exec(trimmed);
+  if (!match) {
+    return false;
+  }
+
+  var authority = match[1];
+  if (authority.indexOf('@') !== -1 || authority.indexOf('\\') !== -1) {
+    return false;
+  }
+
+  var hostPort = authority.split(':');
+  if (hostPort.length > 2) {
+    return false;
+  }
+
+  var host = hostPort[0];
+  if (hostPort.length === 2) {
+    var portStr = hostPort[1];
+    if (!/^\d{1,5}$/.test(portStr)) {
+      return false;
+    }
+    var portNum = Number(portStr);
+    if (portNum < 1 || portNum > 65535) {
+      return false;
+    }
+  }
+
+  if (
+    !host ||
+    host.indexOf('.') === -1 ||
+    host.charAt(0) === '.' ||
+    host.charAt(host.length - 1) === '.'
+  ) {
+    return false;
+  }
+
+  var labels = host.split('.');
+  if (labels.length < 2) {
+    return false;
+  }
+
+  var allNumeric = true;
+  for (var i = 0; i < labels.length; i++) {
+    if (!labels[i]) {
+      return false;
+    }
+    if (!/^\d+$/.test(labels[i])) {
+      allNumeric = false;
+    }
+  }
+
+  if (allNumeric) {
+    if (labels.length !== 4) {
+      return false;
+    }
+    for (var j = 0; j < 4; j++) {
+      if (labels[j].length > 1 && labels[j].charAt(0) === '0') {
+        return false;
+      }
+      var octet = Number(labels[j]);
+      if (octet < 0 || octet > 255) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  var labelPattern = /^[a-zA-Z0-9_\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3-]+$/;
+  for (var k = 0; k < labels.length; k++) {
+    var label = labels[k];
+    if (
+      label.length > 63 ||
+      label.charAt(0) === '-' ||
+      label.charAt(label.length - 1) === '-' ||
+      !labelPattern.test(label)
+    ) {
+      return false;
+    }
+  }
+
+  var tld = labels[labels.length - 1];
+  var tldPattern =
+    /^(?:[a-zA-Z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]{2,63}|xn--[a-zA-Z0-9-]{2,59})$/i;
+  return tldPattern.test(tld);
 }
 
 /**
- * 스프레드시트 수식 인젝션(=, +, -, @ 시작) 방지용 텍스트 이스케이프
+ * 스프레드시트 수식 인젝션(=, +, -, @ 시작) 및 선행 작은따옴표(') 손실 방지용 텍스트 이스케이프
  */
 function escapeFormulaInjection_(value) {
   if (typeof value !== 'string' || value.length === 0) {
     return '';
   }
-  if (/^[=+\-@]/.test(value)) {
+  if (/^[=+\-@']/.test(value)) {
     return "'" + value;
   }
   return value;

@@ -99,17 +99,87 @@ export function validateLoginInput(
   };
 }
 
+const DOMAIN_LABEL_REGEX =
+  /^[a-zA-Z0-9_\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3-]+$/;
+const DOMAIN_TLD_REGEX =
+  /^(?:[a-zA-Z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]{2,63}|xn--[a-zA-Z0-9-]{2,59})$/i;
+
 /**
- * Strictly validates that a URL uses http:// or https:// with a valid hostname.
- * Blocks javascript:, data:, vbscript:, file:, ftp:, and schemeless strings.
+ * Strictly validates that a URL uses http:// or https:// with a valid domain (including IDN) or IPv4 host.
+ * Blocks javascript:, data:, vbscript:, file:, ftp:, userinfo (@), malformed ports/dots, and schemeless strings.
+ * Kept in parity with isSafeHttpUrl_ in Code.gs.
  */
 export function isSafeHttpUrl(raw: string): boolean {
   const trimmed = raw.trim();
-  if (!trimmed) {
+  if (!trimmed || /\s/.test(trimmed)) {
     return false;
   }
-  if (/\s/.test(trimmed)) {
+
+  const match = /^https?:\/\/([^/?#]+)(?:[/?#][^\s]*)?$/i.exec(trimmed);
+  if (!match) {
     return false;
+  }
+
+  const authority = match[1];
+  if (authority.includes('@') || authority.includes('\\')) {
+    return false;
+  }
+
+  const hostPort = authority.split(':');
+  if (hostPort.length > 2) {
+    return false;
+  }
+
+  const host = hostPort[0];
+  if (hostPort.length === 2) {
+    const portStr = hostPort[1];
+    if (!/^\d{1,5}$/.test(portStr)) {
+      return false;
+    }
+    const portNum = Number(portStr);
+    if (portNum < 1 || portNum > 65535) {
+      return false;
+    }
+  }
+
+  if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
+    return false;
+  }
+
+  const labels = host.split('.');
+  if (labels.length < 2 || labels.some((label) => label.length === 0)) {
+    return false;
+  }
+
+  const allNumeric = labels.every((label) => /^\d+$/.test(label));
+  if (allNumeric) {
+    if (labels.length !== 4) {
+      return false;
+    }
+    for (const label of labels) {
+      if (label.length > 1 && label.startsWith('0')) {
+        return false;
+      }
+      const octet = Number(label);
+      if (octet < 0 || octet > 255) {
+        return false;
+      }
+    }
+  } else {
+    for (const label of labels) {
+      if (
+        label.length > 63 ||
+        label.startsWith('-') ||
+        label.endsWith('-') ||
+        !DOMAIN_LABEL_REGEX.test(label)
+      ) {
+        return false;
+      }
+    }
+    const tld = labels[labels.length - 1];
+    if (!DOMAIN_TLD_REGEX.test(tld)) {
+      return false;
+    }
   }
 
   try {
@@ -117,8 +187,7 @@ export function isSafeHttpUrl(raw: string): boolean {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return false;
     }
-    const hostname = parsed.hostname;
-    if (!hostname || !hostname.includes('.') || hostname.startsWith('.') || hostname.endsWith('.')) {
+    if (parsed.username || parsed.password) {
       return false;
     }
     return true;
@@ -202,7 +271,7 @@ export function validateNewAccountInput(
       siteName,
       loginId,
       password,
-      url,
+      url: url.replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase()),
     },
   };
 }
